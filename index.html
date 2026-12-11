@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="belus 的个人主页。" />
+    <!-- 空图标：避免浏览器去请求不存在的 /favicon.ico -->
+    <link rel="icon" href="data:," />
+    <title>belus</title>
+    <style>
+      /* ============================================================
+         belus · 极简油画风个人主页 v2.0
+         纯静态单文件、零外部资源：油画背景由页面内的 Canvas
+         笔触绘制（见文末脚本），不引用任何外部图片 / 字体 / CDN，
+         整个文件可直接部署到 Cloudflare Pages。
+         想改文案：搜页面里的「可修改」注释即可。
+         ============================================================ */
+
+      :root {
+        color-scheme: dark;
+        --ink: #0e1116;          /* 第二屏底色，与画作前景衔接 */
+        --paper: #f3ede1;        /* 暖白文字 */
+        --muted: #a9a294;
+        --faint: #6f6c61;
+        --line: rgba(243, 237, 225, 0.16);
+        --amber: #e0a458;
+        --serif: Georgia, "Times New Roman", "Songti SC", "STSong",
+          "SimSun", serif;
+        --sans: -apple-system, BlinkMacSystemFont, "Segoe UI",
+          "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+          "Noto Sans SC", sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+
+      body {
+        margin: 0;
+        background: var(--ink);
+        color: var(--paper);
+        font-family: var(--sans);
+        line-height: 1.65;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+        /* 手机底部栏避让 */
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+
+      ::selection { background: rgba(224, 164, 88, 0.35); }
+
+      /* ---------- 第一屏：油画 + 名字 ---------- */
+      .hero {
+        position: relative;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        /* Canvas 绘制前的兜底底色，与画作同色系 */
+        background: linear-gradient(
+          to bottom,
+          #1a2745 0%,
+          #2c4763 30%,
+          #5d7d84 50%,
+          #c98d5f 64%,
+          #3a4238 78%,
+          #141c1e 100%
+        );
+      }
+
+      #painting {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      /* 压暗中心与四角，让名字浮在画上、边缘沉下去 */
+      .hero::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(ellipse 62% 44% at 50% 50%,
+            rgba(10, 13, 22, 0.34) 0%,
+            rgba(10, 13, 22, 0.10) 55%,
+            transparent 78%),
+          linear-gradient(to bottom,
+            rgba(10, 13, 22, 0.22) 0%,
+            transparent 22%,
+            transparent 72%,
+            rgba(14, 17, 22, 0.55) 92%,
+            var(--ink) 100%);
+      }
+
+      h1 {
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        padding: 0 16px;
+        font-family: var(--serif);
+        font-weight: 400;
+        font-size: clamp(4rem, 15vw, 9.5rem);
+        line-height: 1.1;
+        letter-spacing: 0.22em;
+        /* 抵消末尾字距带来的视觉偏移，保持真正居中 */
+        text-indent: 0.22em;
+        text-align: center;
+        color: var(--paper);
+        text-shadow:
+          0 2px 30px rgba(8, 10, 18, 0.55),
+          0 1px 6px rgba(8, 10, 18, 0.45);
+      }
+
+      /* 向下滚动提示：一条细线 + 小箭头，克制地呼吸 */
+      .scroll-hint {
+        position: absolute;
+        z-index: 1;
+        left: 50%;
+        bottom: calc(30px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 7px;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 6px;
+        color: rgba(243, 237, 225, 0.75);
+        text-decoration: none;
+        animation: hint-breathe 3.2s ease-in-out infinite;
+      }
+      .scroll-hint .stem {
+        width: 1px;
+        height: 34px;
+        background: linear-gradient(to bottom, transparent, currentColor);
+      }
+      .scroll-hint svg { width: 15px; height: 15px; display: block; }
+      .scroll-hint:hover { color: var(--paper); }
+      .scroll-hint:focus-visible {
+        outline: 1px solid var(--amber);
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+      @keyframes hint-breathe {
+        0%, 100% { transform: translate(-50%, 0); opacity: 0.65; }
+        50% { transform: translate(-50%, 7px); opacity: 1; }
+      }
+
+      /* ---------- 第二屏：开放项目 ---------- */
+      .projects {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: clamp(90px, 16vh, 160px) 26px clamp(70px, 12vh, 120px);
+      }
+
+      .projects-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        margin-bottom: clamp(44px, 8vh, 72px);
+      }
+      .projects-head h2 {
+        margin: 0;
+        font-family: var(--serif);
+        font-weight: 400;
+        font-size: clamp(1.9rem, 5vw, 2.6rem);
+        letter-spacing: 0.14em;
+        color: var(--paper);
+      }
+      .projects-head .en {
+        font-family: var(--serif);
+        font-style: italic;
+        font-size: 1rem;
+        letter-spacing: 0.08em;
+        color: var(--faint);
+      }
+
+      .project {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        align-items: baseline;
+        gap: 14px clamp(20px, 5vw, 44px);
+        padding: clamp(30px, 6vh, 44px) 2px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+      }
+      .project .no {
+        font-family: var(--serif);
+        font-style: italic;
+        font-size: 0.95rem;
+        color: var(--faint);
+      }
+      .project .name {
+        margin: 0;
+        font-size: clamp(1.25rem, 3.6vw, 1.55rem);
+        font-weight: 500;
+        letter-spacing: 0.1em;
+        color: var(--paper);
+      }
+      .project .state {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 0.86rem;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .project .state .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--amber);
+        flex: none;
+        animation: dot-pulse 2.6s ease-in-out infinite;
+      }
+      @keyframes dot-pulse {
+        0%, 100% { opacity: 0.45; }
+        50% { opacity: 1; }
+      }
+
+      /* ---------- 页脚 ---------- */
+      footer {
+        text-align: center;
+        color: var(--faint);
+        font-size: 0.78rem;
+        letter-spacing: 0.08em;
+        padding: 0 20px 42px;
+      }
+      footer .sep { margin: 0 7px; opacity: 0.55; }
+
+      @media (max-width: 560px) {
+        .project {
+          grid-template-columns: auto 1fr;
+        }
+        .project .state {
+          grid-column: 2;
+        }
+        .projects { padding-left: 22px; padding-right: 22px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html { scroll-behavior: auto; }
+        .scroll-hint, .project .state .dot { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 第一屏：油画背景，正中间只有名字 -->
+    <section class="hero" aria-label="belus">
+      <canvas id="painting" aria-hidden="true"></canvas>
+      <!-- 可修改：中间的名字 -->
+      <h1>belus</h1>
+      <a class="scroll-hint" href="#projects" aria-label="向下滚动到开放项目">
+        <span class="stem" aria-hidden="true"></span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 9l7 7 7-7"></path>
+        </svg>
+      </a>
+    </section>
+
+    <!-- 第二屏：开放项目 -->
+    <main class="projects" id="projects">
+      <div class="projects-head">
+        <h2>开放项目</h2>
+        <span class="en">Open Projects</span>
+      </div>
+
+      <!-- 可修改：项目条目。以后有新项目，复制这一整块往下加即可 -->
+      <article class="project">
+        <span class="no">01</span>
+        <h3 class="name">正在制作中</h3>
+        <span class="state"><span class="dot" aria-hidden="true"></span>In progress</span>
+      </article>
+    </main>
+
+    <footer>
+      <span>© <span id="year">2026</span> belus</span>
+      <span class="sep">·</span>
+      <span>Powered by Cloudflare</span>
+      <span class="sep">·</span>
+      <!-- 可修改：版本号，改版时 +1，部署后看这里确认新版已生效 -->
+      <span>v2.0</span>
+    </footer>
+
+    <script>
+      (function () {
+        "use strict";
+
+        document.getElementById("year").textContent = new Date().getFullYear();
+
+        /* ==========================================================
+           油画背景：用 Canvas 一笔一笔「画」出来的印象派风景。
+           固定随机种子保证每次打开构图一致；窗口尺寸变化时重绘。
+           这样整站仍是单个自包含 HTML，不依赖任何外部图片。
+           ========================================================== */
+        var canvas = document.getElementById("painting");
+        var ctx = canvas.getContext("2d");
+        if (!ctx) return;
+
+        /* 可复现的伪随机数 */
+        function mulberry32(seed) {
+          return function () {
+            seed |= 0;
+            seed = (seed + 0x6d2b79f5) | 0;
+            var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+            t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+            return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        /* 天空 → 地平线 → 前景的色带（t 为纵向位置 0~1） */
+        var SKY = [
+          [0.00, 24, 36, 68],    /* 深靛蓝 */
+          [0.24, 42, 66, 96],    /* 蓝灰 */
+          [0.42, 88, 122, 130],  /* 青灰 */
+          [0.55, 168, 138, 108], /* 暖灰 */
+          [0.63, 216, 154, 96],  /* 落日橙 */
+          [0.68, 232, 176, 118]  /* 地平线亮带 */
+        ];
+        var FAR_RIDGE = [52, 62, 92];   /* 远山：蓝紫 */
+        var NEAR_RIDGE = [30, 42, 48];  /* 近山：深青 */
+        var GROUND = [
+          [0.70, 52, 64, 54],
+          [0.84, 32, 44, 40],
+          [1.00, 16, 24, 26]
+        ];
+
+        function sample(stops, t) {
+          if (t <= stops[0][0]) return stops[0].slice(1);
+          for (var i = 1; i < stops.length; i++) {
+            if (t <= stops[i][0]) {
+              var a = stops[i - 1], b = stops[i];
+              var f = (t - a[0]) / (b[0] - a[0]);
+              return [
+                a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f,
+                a[3] + (b[3] - a[3]) * f
+              ];
+            }
+          }
+          return stops[stops.length - 1].slice(1);
+        }
+
+        function rgba(c, alpha) {
+          return "rgba(" + (c[0] | 0) + "," + (c[1] | 0) + "," + (c[2] | 0) + "," + alpha + ")";
+        }
+
+        function paint() {
+          var w = canvas.clientWidth;
+          var h = canvas.clientHeight;
+          if (!w || !h) return;
+
+          var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          var rand = mulberry32(20261211);
+          var sunX = w * 0.70;
+          var sunY = h * 0.595;
+          var sunR = Math.min(w, h) * 0.052;
+
+          /* 山脊线：预生成控制点，任意 x 处可插值高度 */
+          function makeRidge(base, amp, seedOffset) {
+            var pts = [];
+            var n = 22;
+            for (var i = 0; i <= n; i++) {
+              var x = (i / n) * w;
+              var y = h * base
+                - Math.abs(Math.sin(i * 1.7 + seedOffset)) * h * amp
+                - rand() * h * amp * 0.55;
+              pts.push([x, y]);
+            }
+            return pts;
+          }
+          var farPts = makeRidge(0.685, 0.075, 0.6);
+          var nearPts = makeRidge(0.735, 0.045, 2.4);
+
+          function ridgeY(pts, x) {
+            var n = pts.length - 1;
+            var f = Math.max(0, Math.min(0.9999, x / w)) * n;
+            var i = Math.floor(f);
+            var frac = f - i;
+            return pts[i][1] + (pts[i + 1][1] - pts[i][1]) * frac;
+          }
+
+          /* 1. 底色渐变 */
+          var grad = ctx.createLinearGradient(0, 0, 0, h);
+          var allStops = SKY.concat(GROUND);
+          for (var s = 0; s < allStops.length; s++) {
+            grad.addColorStop(allStops[s][0], rgba(allStops[s].slice(1), 1));
+          }
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 0, w, h);
+
+          /* 2. 落日光晕 + 日轮 */
+          var glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, Math.min(w, h) * 0.55);
+          glow.addColorStop(0, "rgba(248, 205, 140, 0.85)");
+          glow.addColorStop(0.25, "rgba(238, 170, 102, 0.38)");
+          glow.addColorStop(1, "rgba(238, 170, 102, 0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.beginPath();
+          ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(250, 222, 168, 0.92)";
+          ctx.fill();
+
+          /* 3. 云层色块：拉长的柔边椭圆 */
+          for (var c = 0; c < 26; c++) {
+            var cx = rand() * w;
+            var cy = h * (0.06 + rand() * 0.46);
+            var cw = w * (0.16 + rand() * 0.34);
+            var ch = h * (0.018 + rand() * 0.035);
+            var warm = Math.max(0, 1 - Math.abs(cy - sunY) / (h * 0.55));
+            var cloudColor = [
+              150 + warm * 80,
+              150 + warm * 30,
+              175 - warm * 55
+            ];
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.scale(1, ch / cw);
+            var cg = ctx.createRadialGradient(0, 0, 0, 0, 0, cw / 2);
+            cg.addColorStop(0, rgba(cloudColor, 0.16 + rand() * 0.14));
+            cg.addColorStop(1, rgba(cloudColor, 0));
+            ctx.fillStyle = cg;
+            ctx.beginPath();
+            ctx.arc(0, 0, cw / 2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          /* 4. 山体剪影 */
+          function fillRidge(pts, color, alpha) {
+            ctx.beginPath();
+            ctx.moveTo(-4, h + 4);
+            ctx.lineTo(-4, pts[0][1]);
+            for (var i = 1; i < pts.length; i++) {
+              var mx = (pts[i - 1][0] + pts[i][0]) / 2;
+              var my = (pts[i - 1][1] + pts[i][1]) / 2;
+              ctx.quadraticCurveTo(pts[i - 1][0], pts[i - 1][1], mx, my);
+            }
+            ctx.lineTo(w + 4, pts[pts.length - 1][1]);
+            ctx.lineTo(w + 4, h + 4);
+            ctx.closePath();
+            ctx.fillStyle = rgba(color, alpha);
+            ctx.fill();
+          }
+          fillRidge(farPts, FAR_RIDGE, 0.82);
+          fillRidge(nearPts, NEAR_RIDGE, 0.94);
+
+          /* 5. 笔触：三层叠加，越往后越细越密 */
+          function strokeColor(x, y) {
+            var t = y / h;
+            var col;
+            if (y > ridgeY(nearPts, x)) {
+              col = sample(GROUND, Math.max(0.70, t));
+            } else if (y > ridgeY(farPts, x)) {
+              /* 山体：远近之间混色 */
+              var f = Math.max(0, Math.min(1, (y - ridgeY(farPts, x)) / (h * 0.06)));
+              col = [
+                FAR_RIDGE[0] + (NEAR_RIDGE[0] - FAR_RIDGE[0]) * f,
+                FAR_RIDGE[1] + (NEAR_RIDGE[1] - FAR_RIDGE[1]) * f,
+                FAR_RIDGE[2] + (NEAR_RIDGE[2] - FAR_RIDGE[2]) * f
+              ];
+            } else {
+              col = sample(SKY, t);
+            }
+            /* 靠近日轮的笔触染上暖光 */
+            var dx = x - sunX, dy = y - sunY;
+            var dist = Math.sqrt(dx * dx + dy * dy) / (Math.min(w, h) * 0.62);
+            if (dist < 1) {
+              var k = (1 - dist) * 0.55;
+              col = [
+                col[0] + (242 - col[0]) * k,
+                col[1] + (184 - col[1]) * k,
+                col[2] + (120 - col[2]) * k
+              ];
+            }
+            /* 每笔明暗略有出入，才有颜料感 */
+            var jitter = 0.86 + rand() * 0.30;
+            return [col[0] * jitter, col[1] * jitter, col[2] * jitter];
+          }
+
+          function brushPass(count, lenMin, lenMax, widMin, widMax, alphaMin, alphaMax) {
+            ctx.lineCap = "round";
+            for (var i = 0; i < count; i++) {
+              var x = rand() * w;
+              var y = Math.pow(rand(), 0.92) * h;
+              var len = lenMin + rand() * (lenMax - lenMin);
+              var wid = widMin + rand() * (widMax - widMin);
+              /* 天空笔触近水平，前景顺着地势略倾斜 */
+              var ground = y > ridgeY(nearPts, x);
+              var angle = ground
+                ? (rand() - 0.5) * 0.5 + (x < sunX ? 0.10 : -0.10)
+                : (rand() - 0.5) * 0.16 + Math.sin(x / w * 5.2 + y / h * 3.1) * 0.05;
+              var ex = x + Math.cos(angle) * len;
+              var ey = y + Math.sin(angle) * len;
+              var mx = (x + ex) / 2 + (rand() - 0.5) * len * 0.14;
+              var my = (y + ey) / 2 + (rand() - 0.5) * wid * 1.6;
+
+              ctx.strokeStyle = rgba(strokeColor(x, y), alphaMin + rand() * (alphaMax - alphaMin));
+              ctx.lineWidth = wid;
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.quadraticCurveTo(mx, my, ex, ey);
+              ctx.stroke();
+            }
+          }
+
+          var density = Math.max(0.55, Math.min(1.25, (w * h) / (1440 * 900)));
+          brushPass(Math.round(850 * density), 60, 170, 10, 26, 0.07, 0.15);
+          brushPass(Math.round(3400 * density), 18, 68, 3.5, 9, 0.16, 0.38);
+          brushPass(Math.round(1500 * density), 9, 34, 2, 4.5, 0.18, 0.42);
+
+          /* 6. 地平线与前景的受光碎笔 */
+          ctx.lineCap = "round";
+          for (var g = 0; g < Math.round(420 * density); g++) {
+            var gx = sunX + (rand() - 0.5) * w * 0.62;
+            var gy = h * (0.665 + rand() * 0.30);
+            var glen = 12 + rand() * 52 * (0.4 + (gy / h - 0.66));
+            ctx.strokeStyle = "rgba(246, 196, 128," + (0.10 + rand() * 0.26) + ")";
+            ctx.lineWidth = 1.6 + rand() * 3.2;
+            ctx.beginPath();
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx + glen, gy + (rand() - 0.5) * 3);
+            ctx.stroke();
+          }
+
+          /* 7. 细微颗粒，模拟画布纹理 */
+          for (var n2 = 0; n2 < Math.round(2600 * density); n2++) {
+            var nx = rand() * w;
+            var ny = rand() * h;
+            ctx.fillStyle = rand() > 0.5
+              ? "rgba(255, 246, 228, 0.05)"
+              : "rgba(8, 10, 16, 0.06)";
+            ctx.fillRect(nx, ny, 1.4, 1.4);
+          }
+        }
+
+        paint();
+
+        var resizeTimer = null;
+        window.addEventListener("resize", function () {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(paint, 160);
+        });
+      })();
+    </script>
+  </body>
+</html>
